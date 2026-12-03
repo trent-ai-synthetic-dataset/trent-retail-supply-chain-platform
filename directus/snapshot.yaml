@@ -1,0 +1,381 @@
+# Directus schema for the store and product data backend.
+# Apply:    make schema-apply      (directus schema apply --yes /directus/snapshot/snapshot.yaml)
+# Refresh:  make schema-snapshot   after changing fields in the Data Studio, then commit.
+version: 1
+directus: 11.17.4
+vendor: postgres
+collections:
+  - collection: stores
+    meta:
+      collection: stores
+      icon: storefront
+      note: One row per trading store. `code` is the OFBiz facilityId.
+      display_template: '{{code}} {{name}}'
+      hidden: false
+      singleton: false
+      archive_field: status
+      archive_value: closed
+      unarchive_value: open
+      sort_field: code
+      accountability: all
+      group: null
+      sort: 1
+    schema:
+      name: stores
+  - collection: products
+    meta:
+      collection: products
+      icon: inventory_2
+      note: Sellable products, synced from OFBiz every SYNC_INTERVAL_MINUTES. Edit in OFBiz, not here.
+      display_template: '{{sku}} {{name}}'
+      hidden: false
+      singleton: false
+      archive_field: status
+      archive_value: archived
+      unarchive_value: active
+      sort_field: sku
+      accountability: all
+      group: null
+      sort: 2
+    schema:
+      name: products
+  - collection: shelf_prices
+    meta:
+      collection: shelf_prices
+      icon: sell
+      note: Shelf-edge price per store and product. Owned by pricing (head office), read by tills and the website.
+      display_template: '{{store.code}} {{product.sku}} £{{price}}'
+      hidden: false
+      singleton: false
+      accountability: all
+      group: null
+      sort: 3
+    schema:
+      name: shelf_prices
+  - collection: stock_levels
+    meta:
+      collection: stock_levels
+      icon: inventory
+      note: Quantity on hand per store and product. Written by stock-sync only.
+      display_template: '{{store.code}} {{product.sku}} {{quantity}}'
+      hidden: false
+      singleton: false
+      accountability: all
+      group: null
+      sort: 4
+    schema:
+      name: stock_levels
+  - collection: delivery_notices
+    meta:
+      collection: delivery_notices
+      icon: local_shipping
+      note: Depot delivery notices stock-sync has applied; the notice_id keeps replays idempotent.
+      display_template: '{{notice_id}}'
+      hidden: false
+      singleton: false
+      accountability: all
+      group: null
+      sort: 5
+    schema:
+      name: delivery_notices
+
+fields:
+  # ---- stores -------------------------------------------------------------
+  - collection: stores
+    field: id
+    type: integer
+    meta: { collection: stores, field: id, hidden: true, interface: input, readonly: true, required: false, sort: 1, special: null, width: full }
+    schema: { name: id, table: stores, data_type: integer, is_nullable: false, is_primary_key: true, has_auto_increment: true, is_unique: true }
+  - collection: stores
+    field: code
+    type: string
+    meta: { collection: stores, field: code, interface: input, required: true, sort: 2, note: 'OFBiz facilityId, e.g. LS-001', options: { trim: true, font: monospace }, width: half }
+    schema: { name: code, table: stores, data_type: character varying, max_length: 16, is_nullable: false, is_unique: true }
+  - collection: stores
+    field: name
+    type: string
+    meta: { collection: stores, field: name, interface: input, required: true, sort: 3, width: half }
+    schema: { name: name, table: stores, data_type: character varying, max_length: 120, is_nullable: false }
+  - collection: stores
+    field: region
+    type: string
+    meta:
+      collection: stores
+      field: region
+      interface: select-dropdown
+      required: true
+      sort: 4
+      width: half
+      options:
+        choices:
+          - { text: Yorkshire and North East, value: north_east }
+          - { text: North West, value: north_west }
+          - { text: Scotland, value: scotland }
+          - { text: Midlands, value: midlands }
+          - { text: South West and Wales, value: south_west }
+          - { text: London and South East, value: south_east }
+    schema: { name: region, table: stores, data_type: character varying, max_length: 32, is_nullable: false }
+  - collection: stores
+    field: depot
+    type: string
+    meta:
+      collection: stores
+      field: depot
+      interface: select-dropdown
+      required: true
+      sort: 5
+      width: half
+      note: Regional depot that delivers to this store.
+      options:
+        choices:
+          - { text: Leeds, value: leeds }
+          - { text: Bristol, value: bristol }
+          - { text: Glasgow, value: glasgow }
+    schema: { name: depot, table: stores, data_type: character varying, max_length: 16, is_nullable: false }
+  - collection: stores
+    field: opening_hours
+    type: json
+    meta:
+      collection: stores
+      field: opening_hours
+      interface: input-code
+      sort: 6
+      width: full
+      special: [cast-json]
+      note: 'Per weekday, 24h: {"mon":"07:00-22:00", ..., "sun":"10:00-16:00"}'
+      options: { language: json }
+    schema: { name: opening_hours, table: stores, data_type: json, is_nullable: true }
+  - collection: stores
+    field: status
+    type: string
+    meta:
+      collection: stores
+      field: status
+      interface: select-dropdown
+      required: true
+      sort: 7
+      width: half
+      options:
+        choices:
+          - { text: Opening soon, value: opening }
+          - { text: Open, value: open }
+          - { text: Closed, value: closed }
+    schema: { name: status, table: stores, data_type: character varying, max_length: 16, default_value: open, is_nullable: false }
+  - collection: stores
+    field: date_updated
+    type: timestamp
+    meta: { collection: stores, field: date_updated, interface: datetime, readonly: true, hidden: true, sort: 8, special: [date-updated], width: half }
+    schema: { name: date_updated, table: stores, data_type: timestamp with time zone, is_nullable: true }
+
+  # ---- products -----------------------------------------------------------
+  - collection: products
+    field: id
+    type: integer
+    meta: { collection: products, field: id, hidden: true, interface: input, readonly: true, sort: 1, special: null, width: full }
+    schema: { name: id, table: products, data_type: integer, is_nullable: false, is_primary_key: true, has_auto_increment: true, is_unique: true }
+  - collection: products
+    field: sku
+    type: string
+    meta: { collection: products, field: sku, interface: input, required: true, sort: 2, note: OFBiz productId, options: { trim: true, font: monospace }, width: half }
+    schema: { name: sku, table: products, data_type: character varying, max_length: 32, is_nullable: false, is_unique: true }
+  - collection: products
+    field: name
+    type: string
+    meta: { collection: products, field: name, interface: input, required: true, sort: 3, width: half }
+    schema: { name: name, table: products, data_type: character varying, max_length: 200, is_nullable: false }
+  - collection: products
+    field: category
+    type: string
+    meta: { collection: products, field: category, interface: input, sort: 4, width: half, note: OFBiz primaryProductCategoryId }
+    schema: { name: category, table: products, data_type: character varying, max_length: 64, is_nullable: true }
+  - collection: products
+    field: unit
+    type: string
+    meta:
+      collection: products
+      field: unit
+      interface: select-dropdown
+      required: true
+      sort: 5
+      width: half
+      options:
+        allowOther: true
+        choices:
+          - { text: Each, value: each }
+          - { text: Pack, value: pack }
+          - { text: Kilogram, value: kg }
+          - { text: Gram, value: g }
+          - { text: Litre, value: l }
+          - { text: Millilitre, value: ml }
+    schema: { name: unit, table: products, data_type: character varying, max_length: 16, default_value: each, is_nullable: false }
+  - collection: products
+    field: vat_code
+    type: string
+    meta:
+      collection: products
+      field: vat_code
+      interface: select-dropdown
+      required: true
+      sort: 6
+      width: half
+      note: UK VAT rate code as printed on receipts.
+      options:
+        choices:
+          - { text: 'S  standard 20%', value: S }
+          - { text: 'R  reduced 5%', value: R }
+          - { text: 'Z  zero-rated', value: Z }
+          - { text: 'E  exempt', value: E }
+    schema: { name: vat_code, table: products, data_type: character varying, max_length: 1, default_value: S, is_nullable: false }
+  - collection: products
+    field: status
+    type: string
+    meta:
+      collection: products
+      field: status
+      interface: select-dropdown
+      required: true
+      sort: 7
+      width: half
+      options:
+        choices:
+          - { text: Active, value: active }
+          - { text: Archived, value: archived }
+    schema: { name: status, table: products, data_type: character varying, max_length: 16, default_value: active, is_nullable: false }
+  - collection: products
+    field: date_updated
+    type: timestamp
+    meta: { collection: products, field: date_updated, interface: datetime, readonly: true, hidden: true, sort: 8, special: [date-updated], width: half }
+    schema: { name: date_updated, table: products, data_type: timestamp with time zone, is_nullable: true }
+
+  # ---- shelf_prices -------------------------------------------------------
+  - collection: shelf_prices
+    field: id
+    type: integer
+    meta: { collection: shelf_prices, field: id, hidden: true, interface: input, readonly: true, sort: 1, special: null, width: full }
+    schema: { name: id, table: shelf_prices, data_type: integer, is_nullable: false, is_primary_key: true, has_auto_increment: true, is_unique: true }
+  - collection: shelf_prices
+    field: store
+    type: integer
+    meta: { collection: shelf_prices, field: store, interface: select-dropdown-m2o, required: true, sort: 2, special: [m2o], width: half, options: { template: '{{code}} {{name}}' } }
+    schema: { name: store, table: shelf_prices, data_type: integer, is_nullable: false, foreign_key_table: stores, foreign_key_column: id }
+  - collection: shelf_prices
+    field: product
+    type: integer
+    meta: { collection: shelf_prices, field: product, interface: select-dropdown-m2o, required: true, sort: 3, special: [m2o], width: half, options: { template: '{{sku}} {{name}}' } }
+    schema: { name: product, table: shelf_prices, data_type: integer, is_nullable: false, foreign_key_table: products, foreign_key_column: id }
+  - collection: shelf_prices
+    field: price
+    type: decimal
+    meta: { collection: shelf_prices, field: price, interface: input, required: true, sort: 4, width: half, note: GBP including VAT, options: { min: 0, step: 0.01 } }
+    schema: { name: price, table: shelf_prices, data_type: numeric, numeric_precision: 10, numeric_scale: 2, is_nullable: false }
+  - collection: shelf_prices
+    field: valid_from
+    type: timestamp
+    meta: { collection: shelf_prices, field: valid_from, interface: datetime, required: true, sort: 5, width: half, note: Tills pick the newest row whose valid_from is in the past. }
+    schema: { name: valid_from, table: shelf_prices, data_type: timestamp with time zone, is_nullable: false }
+  - collection: shelf_prices
+    field: user_updated
+    type: uuid
+    meta: { collection: shelf_prices, field: user_updated, interface: select-dropdown-m2o, readonly: true, hidden: true, sort: 6, special: [user-updated], width: half }
+    schema: { name: user_updated, table: shelf_prices, data_type: uuid, is_nullable: true, foreign_key_table: directus_users, foreign_key_column: id }
+  - collection: shelf_prices
+    field: date_updated
+    type: timestamp
+    meta: { collection: shelf_prices, field: date_updated, interface: datetime, readonly: true, hidden: true, sort: 7, special: [date-updated], width: half }
+    schema: { name: date_updated, table: shelf_prices, data_type: timestamp with time zone, is_nullable: true }
+
+  # ---- stock_levels -------------------------------------------------------
+  - collection: stock_levels
+    field: id
+    type: integer
+    meta: { collection: stock_levels, field: id, hidden: true, interface: input, readonly: true, sort: 1, special: null, width: full }
+    schema: { name: id, table: stock_levels, data_type: integer, is_nullable: false, is_primary_key: true, has_auto_increment: true, is_unique: true }
+  - collection: stock_levels
+    field: store
+    type: integer
+    meta: { collection: stock_levels, field: store, interface: select-dropdown-m2o, required: true, sort: 2, special: [m2o], width: half, options: { template: '{{code}} {{name}}' } }
+    schema: { name: store, table: stock_levels, data_type: integer, is_nullable: false, foreign_key_table: stores, foreign_key_column: id }
+  - collection: stock_levels
+    field: product
+    type: integer
+    meta: { collection: stock_levels, field: product, interface: select-dropdown-m2o, required: true, sort: 3, special: [m2o], width: half, options: { template: '{{sku}} {{name}}' } }
+    schema: { name: product, table: stock_levels, data_type: integer, is_nullable: false, foreign_key_table: products, foreign_key_column: id }
+  - collection: stock_levels
+    field: quantity
+    type: decimal
+    meta: { collection: stock_levels, field: quantity, interface: input, required: true, sort: 4, width: half, note: In the product unit. Weighed goods carry three decimals. }
+    schema: { name: quantity, table: stock_levels, data_type: numeric, numeric_precision: 12, numeric_scale: 3, default_value: 0, is_nullable: false }
+  - collection: stock_levels
+    field: as_of
+    type: timestamp
+    meta: { collection: stock_levels, field: as_of, interface: datetime, required: true, sort: 5, width: half, note: When OFBiz or the depot reported this figure. }
+    schema: { name: as_of, table: stock_levels, data_type: timestamp with time zone, is_nullable: false }
+
+  # ---- delivery_notices ---------------------------------------------------
+  - collection: delivery_notices
+    field: id
+    type: integer
+    meta: { collection: delivery_notices, field: id, hidden: true, interface: input, readonly: true, sort: 1, special: null, width: full }
+    schema: { name: id, table: delivery_notices, data_type: integer, is_nullable: false, is_primary_key: true, has_auto_increment: true, is_unique: true }
+  - collection: delivery_notices
+    field: notice_id
+    type: string
+    meta: { collection: delivery_notices, field: notice_id, interface: input, required: true, readonly: true, sort: 2, width: half, options: { font: monospace } }
+    schema: { name: notice_id, table: delivery_notices, data_type: character varying, max_length: 64, is_nullable: false, is_unique: true }
+  - collection: delivery_notices
+    field: depot
+    type: string
+    meta: { collection: delivery_notices, field: depot, interface: input, readonly: true, sort: 3, width: half }
+    schema: { name: depot, table: delivery_notices, data_type: character varying, max_length: 16, is_nullable: false }
+  - collection: delivery_notices
+    field: store
+    type: integer
+    meta: { collection: delivery_notices, field: store, interface: select-dropdown-m2o, readonly: true, sort: 4, special: [m2o], width: half, options: { template: '{{code}} {{name}}' } }
+    schema: { name: store, table: delivery_notices, data_type: integer, is_nullable: false, foreign_key_table: stores, foreign_key_column: id }
+  - collection: delivery_notices
+    field: delivered_at
+    type: timestamp
+    meta: { collection: delivery_notices, field: delivered_at, interface: datetime, readonly: true, sort: 5, width: half }
+    schema: { name: delivered_at, table: delivery_notices, data_type: timestamp with time zone, is_nullable: false }
+  - collection: delivery_notices
+    field: line_count
+    type: integer
+    meta: { collection: delivery_notices, field: line_count, interface: input, readonly: true, sort: 6, width: half }
+    schema: { name: line_count, table: delivery_notices, data_type: integer, is_nullable: false }
+  - collection: delivery_notices
+    field: date_created
+    type: timestamp
+    meta: { collection: delivery_notices, field: date_created, interface: datetime, readonly: true, sort: 7, special: [date-created], width: half }
+    schema: { name: date_created, table: delivery_notices, data_type: timestamp with time zone, is_nullable: true }
+
+relations:
+  - collection: shelf_prices
+    field: store
+    related_collection: stores
+    meta: { many_collection: shelf_prices, many_field: store, one_collection: stores, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: shelf_prices, column: store, foreign_key_table: stores, foreign_key_column: id, constraint_name: shelf_prices_store_foreign, on_update: NO ACTION, on_delete: CASCADE }
+  - collection: shelf_prices
+    field: product
+    related_collection: products
+    meta: { many_collection: shelf_prices, many_field: product, one_collection: products, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: shelf_prices, column: product, foreign_key_table: products, foreign_key_column: id, constraint_name: shelf_prices_product_foreign, on_update: NO ACTION, on_delete: CASCADE }
+  - collection: shelf_prices
+    field: user_updated
+    related_collection: directus_users
+    meta: { many_collection: shelf_prices, many_field: user_updated, one_collection: directus_users, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: shelf_prices, column: user_updated, foreign_key_table: directus_users, foreign_key_column: id, constraint_name: shelf_prices_user_updated_foreign, on_update: NO ACTION, on_delete: NO ACTION }
+  - collection: stock_levels
+    field: store
+    related_collection: stores
+    meta: { many_collection: stock_levels, many_field: store, one_collection: stores, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: stock_levels, column: store, foreign_key_table: stores, foreign_key_column: id, constraint_name: stock_levels_store_foreign, on_update: NO ACTION, on_delete: CASCADE }
+  - collection: stock_levels
+    field: product
+    related_collection: products
+    meta: { many_collection: stock_levels, many_field: product, one_collection: products, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: stock_levels, column: product, foreign_key_table: products, foreign_key_column: id, constraint_name: stock_levels_product_foreign, on_update: NO ACTION, on_delete: CASCADE }
+  - collection: delivery_notices
+    field: store
+    related_collection: stores
+    meta: { many_collection: delivery_notices, many_field: store, one_collection: stores, one_field: null, one_deselect_action: nullify, sort_field: null, junction_field: null }
+    schema: { table: delivery_notices, column: store, foreign_key_table: stores, foreign_key_column: id, constraint_name: delivery_notices_store_foreign, on_update: NO ACTION, on_delete: NO ACTION }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Permission and security group for the stock-sync service account. The
+     user login itself is created by hand in partymgr and added to the group. -->
+<entity-engine-xml>
+    <SecurityPermission permissionId="TRENT_STOCK_SYNC" description="Read products and facility inventory for the store data sync"/>
+    <SecurityGroup groupId="TRENT_STOCK_SYNC" description="Stock sync service account"/>
+    <SecurityGroupPermission groupId="TRENT_STOCK_SYNC" permissionId="TRENT_STOCK_SYNC" fromDate="2026-01-01 00:00:00"/>
+</entity-engine-xml>

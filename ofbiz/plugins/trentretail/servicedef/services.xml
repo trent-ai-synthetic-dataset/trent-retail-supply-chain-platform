@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<services xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://ofbiz.apache.org/dtds/services.xsd">
+    <description>Trent Retail services exposed to the stock-sync glue</description>
+    <vendor>Trent Retail Ltd</vendor>
+    <version>1.0</version>
+
+    <!-- GET /rest/services/trentListProducts?inParams={"viewIndex":0,"viewSize":500} -->
+    <service name="trentListProducts" engine="groovy" export="true" action="GET" auth="true"
+            location="component://trentretail/src/main/groovy/com/trentretail/ofbiz/TrentRetailServices.groovy"
+            invoke="listProducts" use-transaction="false">
+        <description>Page through sellable products with the fields the store data backend needs</description>
+        <permission-service service-name="trentStockSyncPermission" main-action="VIEW"/>
+        <attribute name="viewIndex" type="Integer" mode="IN" optional="true"/>
+        <attribute name="viewSize" type="Integer" mode="IN" optional="true"/>
+        <attribute name="products" type="List" mode="OUT"/>
+        <attribute name="totalCount" type="Integer" mode="OUT"/>
+    </service>
+
+    <!-- GET /rest/services/trentListFacilityInventory?inParams={"facilityId":"LS-001"} -->
+    <service name="trentListFacilityInventory" engine="groovy" export="true" action="GET" auth="true"
+            location="component://trentretail/src/main/groovy/com/trentretail/ofbiz/TrentRetailServices.groovy"
+            invoke="listFacilityInventory" use-transaction="false">
+        <description>Quantity on hand and ATP per product in one facility (store or depot)</description>
+        <permission-service service-name="trentStockSyncPermission" main-action="VIEW"/>
+        <attribute name="facilityId" type="String" mode="IN" optional="false"/>
+        <attribute name="inventory" type="List" mode="OUT"/>
+        <attribute name="asOf" type="String" mode="OUT"/>
+    </service>
+
+    <service name="trentStockSyncPermission" engine="groovy"
+            location="component://trentretail/src/main/groovy/com/trentretail/ofbiz/TrentRetailServices.groovy"
+            invoke="stockSyncPermission">
+        <description>Caller holds TRENT_STOCK_SYNC or CATALOG_VIEW</description>
+        <implements service="permissionInterface"/>
+    </service>
+</services>

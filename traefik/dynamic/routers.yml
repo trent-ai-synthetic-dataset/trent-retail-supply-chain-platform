@@ -1,0 +1,60 @@
+# Routes. Hostnames come from the environment so one file serves dev and prod.
+#   erp.retail.internal          -> OFBiz (staff only, internal CA cert)
+#   data.trentretail.example     -> Directus (public: store apps + website)
+#   stock-sync.retail.internal   -> stock-sync webhooks (depot WMS only)
+http:
+  routers:
+    ofbiz:
+      rule: 'Host(`{{ env "OFBIZ_HOST" }}`)'
+      entryPoints: [web, websecure]
+      service: ofbiz
+      middlewares: [internal-only, security-headers]
+      tls: {}
+
+    directus:
+      rule: 'Host(`{{ env "DIRECTUS_HOST" }}`)'
+      entryPoints: [web, websecure]
+      service: directus
+      middlewares: [security-headers, compress]
+      tls:
+        certResolver: letsencrypt
+
+    stock-sync:
+      rule: 'Host(`{{ env "STOCK_SYNC_HOST" }}`) && (PathPrefix(`/webhooks`) || Path(`/healthz`))'
+      entryPoints: [web, websecure]
+      service: stock-sync
+      middlewares: [internal-only, security-headers]
+      tls: {}
+
+  services:
+    ofbiz:
+      loadBalancer:
+        servers:
+          - url: https://ofbiz:8443
+    directus:
+      loadBalancer:
+        servers:
+          - url: http://directus:8055
+    stock-sync:
+      loadBalancer:
+        servers:
+          - url: http://stock-sync:8080
+
+  middlewares:
+    # Head office, depots and the store VPN ranges.
+    internal-only:
+      ipAllowList:
+        sourceRange:
+          - 10.0.0.0/8
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+          - 127.0.0.1/32
+    security-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        referrerPolicy: strict-origin-when-cross-origin
+    compress:
+      compress: {}

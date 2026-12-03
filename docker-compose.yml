@@ -1,0 +1,211 @@
+# Supply chain and stores platform: OFBiz (ERP) + Directus (store/product data)
+# + the stock-sync glue, behind Traefik. Prod shape: nothing is published on
+# host ports except Traefik. Use docker-compose.dev.yml on a laptop.
+
+name: supply-chain
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  traefik:
+    image: traefik:v3.7.20
+    restart: unless-stopped
+    command:
+      - --configFile=/etc/traefik/traefik.yml
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      OFBIZ_HOST: ${OFBIZ_HOST:-erp.retail.internal}
+      DIRECTUS_HOST: ${DIRECTUS_HOST:-data.trentretail.example}
+      STOCK_SYNC_HOST: ${STOCK_SYNC_HOST:-stock-sync.retail.internal}
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./traefik/certs:/certs:ro
+      - ./traefik/acme:/acme
+    networks: [edge]
+    logging: *default-logging
+
+  ofbiz-db:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ofbiz
+      POSTGRES_PASSWORD: ${OFBIZ_DB_PASSWORD}
+      POSTGRES_DB: ofbiz
+    volumes:
+      - ofbiz-db:/var/lib/postgresql/data
+      - ./ofbiz/postgres/init.sql:/docker-entrypoint-initdb.d/10-ofbiz-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ofbiz -d ofbiz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [erp]
+    logging: *default-logging
+
+  ofbiz:
+    # The -plugins variant ships the rest-api plugin we rely on.
+    image: ghcr.io/apache/ofbiz:24.09.09-plugins
+    restart: unless-stopped
+    depends_on:
+      ofbiz-db:
+        condition: service_healthy
+    environment:
+      OFBIZ_HOST: ${OFBIZ_HOST:-erp.retail.internal}
+      OFBIZ_DATA_LOAD: ${OFBIZ_DATA_LOAD:-seed}
+      OFBIZ_ADMIN_USER: admin
+      OFBIZ_ADMIN_PASSWORD: ${OFBIZ_ADMIN_PASSWORD}
+      OFBIZ_POSTGRES_HOST: ofbiz-db
+      OFBIZ_POSTGRES_OFBIZ_DB: ofbiz
+      OFBIZ_POSTGRES_OFBIZ_USER: ofbiz
+      OFBIZ_POSTGRES_OFBIZ_PASSWORD: ${OFBIZ_DB_PASSWORD}
+      OFBIZ_POSTGRES_OLAP_DB: ofbizolap
+      OFBIZ_POSTGRES_OLAP_USER: ofbiz
+      OFBIZ_POSTGRES_OLAP_PASSWORD: ${OFBIZ_DB_PASSWORD}
+      OFBIZ_POSTGRES_TENANT_DB: ofbiztenant
+      OFBIZ_POSTGRES_TENANT_USER: ofbiz
+      OFBIZ_POSTGRES_TENANT_PASSWORD: ${OFBIZ_DB_PASSWORD}
+      # Storefront plugins we do not run; the website is a separate platform.
+      OFBIZ_DISABLE_COMPONENTS: "plugins/ecommerce/ofbiz-component.xml,plugins/webpos/ofbiz-component.xml,plugins/ebay/ofbiz-component.xml,plugins/ebaystore/ofbiz-component.xml"
+    volumes:
+      - ofbiz-runtime:/ofbiz/runtime
+      - ./ofbiz/plugins/trentretail:/ofbiz/plugins/trentretail:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsk https://localhost:8443/rest/application.wadl -o /dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+    networks: [edge, erp]
+    logging: *default-logging
+
+  directus-db:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: directus
+      POSTGRES_PASSWORD: ${DIRECTUS_DB_PASSWORD}
+      POSTGRES_DB: directus
+    volumes:
+      - directus-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U directus -d directus"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [data]
+    logging: *default-logging
+
+  directus-redis:
+    image: redis:7.4.12
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [data]
+    logging: *default-logging
+
+  directus:
+    image: directus/directus:11.17.4
+    restart: unless-stopped
+    depends_on:
+      directus-db:
+        condition: service_healthy
+      directus-redis:
+        condition: service_healthy
+    environment:
+      SECRET: ${DIRECTUS_SECRET}
+      PUBLIC_URL: https://${DIRECTUS_HOST:-data.trentretail.example}
+      DB_CLIENT: pg
+      DB_HOST: directus-db
+      DB_PORT: "5432"
+      DB_DATABASE: directus
+      DB_USER: directus
+      DB_PASSWORD: ${DIRECTUS_DB_PASSWORD}
+      ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD}
+      REDIS: redis://directus-redis:6379
+      CACHE_ENABLED: "true"
+      CACHE_STORE: redis
+      CACHE_AUTO_PURGE: "true"
+      RATE_LIMITER_ENABLED: "true"
+      RATE_LIMITER_STORE: redis
+      CORS_ENABLED: "true"
+      CORS_ORIGIN: https://www.trentretail.example,https://stores.trentretail.example
+      WEBSOCKETS_ENABLED: "false"
+      TELEMETRY: "false"
+      # Staff SSO against the company Keycloak. Callback registered in the
+      # realm: https://data.trentretail.example/auth/login/keycloak/callback
+      AUTH_PROVIDERS: keycloak
+      AUTH_KEYCLOAK_DRIVER: openid
+      AUTH_KEYCLOAK_CLIENT_ID: ${KEYCLOAK_DIRECTUS_CLIENT_ID:-directus}
+      AUTH_KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_DIRECTUS_CLIENT_SECRET}
+      AUTH_KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL}
+      AUTH_KEYCLOAK_IDENTIFIER_KEY: email
+      AUTH_KEYCLOAK_SCOPE: openid profile email
+      AUTH_KEYCLOAK_ALLOW_PUBLIC_REGISTRATION: "true"
+      AUTH_KEYCLOAK_DEFAULT_ROLE_ID: ${DIRECTUS_SSO_DEFAULT_ROLE_ID}
+      AUTH_KEYCLOAK_LABEL: Trent Retail SSO
+      AUTH_KEYCLOAK_ICON: key
+    volumes:
+      - directus-uploads:/directus/uploads
+      - directus-extensions:/directus/extensions
+      - ./directus:/directus/snapshot:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8055/server/health | grep -q '\"status\":\"ok\"' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks: [edge, data]
+    logging: *default-logging
+
+  stock-sync:
+    build:
+      context: ./services/stock-sync
+    image: trentretail/stock-sync:local
+    restart: unless-stopped
+    depends_on:
+      directus:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-prod}
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OFBIZ_BASE_URL: https://ofbiz:8443
+      OFBIZ_TLS_REJECT_UNAUTHORIZED: "false"
+      OFBIZ_USERNAME: ${OFBIZ_SYNC_USER:-stock-sync}
+      OFBIZ_PASSWORD: ${OFBIZ_SYNC_PASSWORD}
+      DIRECTUS_URL: http://directus:8055
+      DIRECTUS_TOKEN: ${DIRECTUS_SYNC_TOKEN}
+      SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-15}
+      SYNC_RUN_ON_START: ${SYNC_RUN_ON_START:-true}
+      DELIVERY_WEBHOOK_SECRET: ${DELIVERY_WEBHOOK_SECRET}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [edge, erp, data]
+    logging: *default-logging
+
+networks:
+  edge:
+  erp:
+  data:
+
+volumes:
+  ofbiz-db:
+  ofbiz-runtime:
+  directus-db:
+  directus-uploads:
+  directus-extensions:

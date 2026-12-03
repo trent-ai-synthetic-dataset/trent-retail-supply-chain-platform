@@ -1,0 +1,50 @@
+# Traefik static config, prod. Dynamic routing lives in ./dynamic.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+log:
+  level: INFO
+  format: json
+
+accessLog:
+  format: json
+  fields:
+    headers:
+      names:
+        Authorization: drop
+        Cookie: drop
+
+api:
+  dashboard: false
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    address: ":443"
+    http:
+      tls: {}
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: platform@trentretail.example
+      storage: /acme/acme.json
+      httpChallenge:
+        entryPoint: web
+
+serversTransport:
+  # OFBiz serves its own self-signed cert on 8443; we terminate TLS at the edge.
+  insecureSkipVerify: true

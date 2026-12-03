@@ -1,0 +1,25 @@
+# secrets and local state
+.env
+*.local
+
+# traefik runtime state
+traefik/acme/*.json
+traefik/certs/*
+!traefik/certs/.gitkeep
+
+# backups written by `make backup`
+backups/
+
+# node
+node_modules/
+services/*/dist/
+services/*/coverage/
+npm-debug.log*
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# scratch
+tmp/

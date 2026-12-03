@@ -1,0 +1,11 @@
+# TLS for *.retail.internal: Let's Encrypt cannot issue for .internal, so ops
+# drops the wildcard cert from the company CA into ./traefik/certs (git-ignored).
+# Public hosts use the letsencrypt resolver in routers.yml.
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: false
+  certificates:
+    - certFile: /certs/retail.internal.crt
+      keyFile: /certs/retail.internal.key

@@ -1,0 +1,49 @@
+# Laptop override: publish host ports, no TLS at the edge, demo data in OFBiz.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# Add to /etc/hosts:
+#   127.0.0.1 erp.retail.internal data.trentretail.example stock-sync.retail.internal
+
+services:
+  traefik:
+    command:
+      - --configFile=/etc/traefik/traefik.dev.yml
+    ports:
+      - "80:80"
+      - "8090:8080"   # Traefik dashboard
+    volumes:
+      - ./traefik/traefik.dev.yml:/etc/traefik/traefik.dev.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+
+  ofbiz:
+    environment:
+      OFBIZ_DATA_LOAD: demo
+    ports:
+      - "8443:8443"
+
+  ofbiz-db:
+    ports:
+      - "5432:5432"
+
+  directus:
+    environment:
+      PUBLIC_URL: http://data.trentretail.example
+      CORS_ORIGIN: "true"
+      AUTH_KEYCLOAK_ALLOW_PUBLIC_REGISTRATION: "false"
+    ports:
+      - "8055:8055"
+
+  directus-db:
+    ports:
+      - "5433:5432"
+
+  stock-sync:
+    build:
+      target: dev
+    environment:
+      ENVIRONMENT: dev
+      LOG_LEVEL: debug
+      SYNC_INTERVAL_MINUTES: "2"
+    volumes:
+      - ./services/stock-sync/src:/app/src:ro
+    ports:
+      - "8080:8080"

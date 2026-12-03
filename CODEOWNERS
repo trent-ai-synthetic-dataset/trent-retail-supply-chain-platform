@@ -1,0 +1,3 @@
+# The platform team owns the whole repo. Add narrower rules below if another
+# team takes over a directory.
+*       @trent-ai-synthetic-dataset/platform

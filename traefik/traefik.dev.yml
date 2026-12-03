@@ -1,0 +1,25 @@
+# Traefik static config, dev. Plain HTTP on :80, dashboard on :8080.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+log:
+  level: DEBUG
+
+api:
+  dashboard: true
+  insecure: true
+
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+
+serversTransport:
+  insecureSkipVerify: true
